@@ -1,12 +1,15 @@
 """
 Discord UI: the persistent per-mission sign-up buttons on the daily message.
 
-Row 0: one toggle button per daily (🗺️ Mission / 🎯 Bounty / ⚔️ Combat / 💀 Vanquish) - tap to sign
-       up for that quest, tap again to sign off just that one.
-Row 1: ✅ All (sign up for all four at once) and 🧹 Sign off all (clear yourself from every quest).
+Row 0: one toggle button per team quest a server shows (🗺️ Mission / 🎯 Bounty / ⚔️ Combat /
+       💀 Vanquish) - tap to sign up for that quest, tap again to sign off just that one. Only the
+       four Zaishen Challenge Quests get buttons; the informational dailies (Shining Blade, Vanguard,
+       Nicholas Sandford) never do.
+Row 1: ✅ All (sign up for every team quest shown) and 🧹 Sign off all (clear yourself from all).
 
 All buttons have stable custom_ids so the view is persistent (re-attached on startup via add_view),
-i.e. it keeps working across bot restarts.
+i.e. it keeps working across bot restarts. A per-message view only carries the buttons for the
+quests that server shows; the startup add_view registers all four so every custom_id still routes.
 """
 
 import discord
@@ -24,12 +27,35 @@ OFFALL_ID = "zaishen:offall"
 class PagedList(discord.ui.View):
     """Ephemeral Prev/Next pager over a list of pre-formatted lines; only the invoker can page it."""
 
+    # Discord rejects any message content over 2000 characters, so paginate by BOTH a line cap and a
+    # character budget (leaving room for the title/counter line the content() method prepends). This
+    # keeps long lists - a busy /history, /ign who, or /zaishen watching - from ever overflowing.
+    MAX_CHARS = 1800
+
     def __init__(self, author_id: int, lines, title="List", per: int = 15):
         super().__init__(timeout=120)
         self.author_id = author_id
         self.title = title
-        self.pages = [lines[i : i + per] for i in range(0, len(lines), per)] or [["(none)"]]
+        self.pages = self._paginate(lines, per, self.MAX_CHARS)
         self.page = 0
+
+    @staticmethod
+    def _paginate(lines, per, max_chars):
+        pages, cur, cur_len = [], [], 0
+        for ln in lines:
+            if (
+                len(ln) > max_chars
+            ):  # a single over-long line: hard-truncate so it can still be sent
+                ln = ln[: max_chars - 1] + "…"
+            # start a new page when this line would blow the line cap or the char budget
+            if cur and (len(cur) >= per or cur_len + len(ln) + 1 > max_chars):
+                pages.append(cur)
+                cur, cur_len = [], 0
+            cur.append(ln)
+            cur_len += len(ln) + 1  # +1 for the newline that joins it
+        if cur:
+            pages.append(cur)
+        return pages or [["(none)"]]
 
     def content(self):
         return f"**{self.title}** - page {self.page + 1}/{len(self.pages)}\n" + "\n".join(
@@ -58,11 +84,17 @@ class PagedList(discord.ui.View):
 
 
 class ZaishenView(discord.ui.View):
-    """Persistent (timeout=None) view backed by the per-mission roster in storage."""
+    """Persistent (timeout=None) view backed by the per-mission roster in storage.
 
-    def __init__(self):
+    `team_keys` limits which team-quest buttons are rendered (a server can hide some). None = all
+    four - which is what the startup add_view registers so every custom_id keeps routing."""
+
+    def __init__(self, team_keys=None):
         super().__init__(timeout=None)
+        shown = set(team_keys) if team_keys is not None else set(zaishen.TEAM_KEYS)
         for qt, emoji, _label in zaishen.QUEST_TYPES:
+            if qt not in shown:
+                continue
             btn = discord.ui.Button(
                 emoji=emoji,
                 label=qt.capitalize(),
@@ -110,7 +142,13 @@ class ZaishenView(discord.ui.View):
         return cb
 
     async def _all_cb(self, interaction: discord.Interaction):
-        await self._with_today(interaction, storage.sign_all)
+        # "All" covers only the team quests this server actually shows.
+        keys = [
+            k for k in storage.enabled_daily_keys(interaction.guild_id) if k in zaishen.TEAM_KEYS
+        ]
+        await self._with_today(
+            interaction, lambda gid, zday, uid: storage.sign_all(gid, zday, uid, keys)
+        )
 
     async def _offall_cb(self, interaction: discord.Interaction):
         await self._with_today(interaction, storage.sign_off_all)

@@ -1,31 +1,49 @@
 #!/usr/bin/env python3
 """
-Guild Wars 1 Zaishen daily-quest rotation - pure, dependency-free, testable.
+Guild Wars 1 daily-activity rotation - pure, dependency-free, testable.
 
-The four Zaishen Challenge Quests rotate on fixed cycles and change once a day at **16:00 UTC**
-(fixed year-round; GW1 does not observe DST). A "Zaishen day" therefore runs from one 16:00 UTC to
-the next, so a timestamp before 16:00 UTC still belongs to the *previous* calendar day's quest set.
-
-Each cycle advances exactly +1 index per Zaishen day. The active index is:
+This covers every daily on https://wiki.guildwars.com/wiki/Daily_activities: the four Zaishen
+Challenge Quests (Mission / Bounty / Combat / Vanquish), Wanted by the Shining Blade, the Vanguard
+quest (Lieutenant Langmar), and Nicholas Sandford's daily collection. Each rotates on a fixed cycle
+and advances exactly +1 index per day. The active index is:
 
     index = (ANCHOR[type] + days_since_epoch) % len(CYCLE[type])
 
-where days_since_epoch is counted in Zaishen days from EPOCH. EPOCH + ANCHOR were taken from the
-official Guild Wars Wiki schedule and validated against 8 consecutive dated days
-(2026-06-23 … 2026-06-30) for all four cycles - see tests/test_zaishen.py.
+where days_since_epoch is the whole number of that activity's own daily periods since EPOCH.
 
-Sources: https://wiki.guildwars.com/wiki/Zaishen_Challenge_Quests and the per-quest /cycles pages.
+Most activities change at **16:00 UTC** (fixed year-round; GW1 does not observe DST) - a "day" for
+them runs from one 16:00 UTC to the next, so a timestamp before 16:00 UTC still belongs to the
+*previous* calendar day's set. Nicholas Sandford is the exception: his item changes at **07:00 UTC**,
+so his day boundary differs. Each activity therefore carries its own reset hour (see ACTIVITIES), and
+the day it falls in is computed with that hour.
+
+EPOCH + ANCHOR were taken from the official Guild Wars Wiki schedule and validated against dated days
+- the four Zaishen cycles against 2026-06-23 … 2026-06-30, and every cycle (incl. the three above)
+against 2026-07-15 … 2026-07-20 - see tests/test_zaishen.py.
+
+Sources: the per-activity wiki pages and their /cycles subpages.
 """
 
+from collections import namedtuple
 from datetime import date, datetime, timedelta, timezone
 from functools import cache
 from urllib.parse import quote
 
-RESET_HOUR_UTC = 16  # quests change daily at 16:00 UTC (fixed, no DST)
+RESET_HOUR_UTC = 16  # most dailies change at 16:00 UTC (fixed, no DST); Sandford is the exception
 
-# The Zaishen day beginning 2026-06-23 16:00 UTC, and the 0-based cycle index active on it.
+# The day beginning 2026-06-23 (at each activity's own reset hour), and the 0-based cycle index
+# active on it. Sandford's anchor accounts for his 07:00 boundary (his published cycle started
+# 2026-07-01, i.e. EPOCH + 8 days, at index 0 -> anchor = -8 mod 52 = 44).
 EPOCH = date(2026, 6, 23)
-ANCHOR = {"mission": 2, "bounty": 17, "combat": 12, "vanquish": 15}
+ANCHOR = {
+    "mission": 2,
+    "bounty": 17,
+    "combat": 12,
+    "vanquish": 15,
+    "shining_blade": 18,
+    "vanguard": 2,
+    "sandford": 44,
+}
 
 # The ten Guild Wars 1 professions - the optional class shown next to a character name on the roster.
 PROFESSIONS = [
@@ -41,13 +59,26 @@ PROFESSIONS = [
     "Dervish",
 ]
 
-# Human labels + emoji for each quest type, in display order.
-QUEST_TYPES = [
-    ("mission", "🗺️", "Zaishen Mission"),
-    ("bounty", "🎯", "Zaishen Bounty"),
-    ("combat", "⚔️", "Zaishen Combat"),
-    ("vanquish", "💀", "Zaishen Vanquish"),
+# Every daily activity, in display order. `team` marks the ones players sign up for as a group (the
+# four Zaishen Challenge Quests); the rest are informational (a solo bounty, a quest, an item
+# collector) and are shown without a roster. `reset_hour` is the UTC hour the activity flips.
+Activity = namedtuple("Activity", "key emoji label reset_hour team")
+ACTIVITIES = [
+    Activity("mission", "🗺️", "Zaishen Mission", 16, True),
+    Activity("bounty", "🎯", "Zaishen Bounty", 16, True),
+    Activity("combat", "⚔️", "Zaishen Combat", 16, True),
+    Activity("vanquish", "💀", "Zaishen Vanquish", 16, True),
+    Activity("shining_blade", "🗡️", "Wanted by the Shining Blade", 16, False),
+    Activity("vanguard", "🛡️", "Vanguard Quest", 16, False),
+    Activity("sandford", "🎁", "Nicholas Sandford", 7, False),
 ]
+ACTIVITY_KEYS = [a.key for a in ACTIVITIES]
+RESET_HOUR = {a.key: a.reset_hour for a in ACTIVITIES}
+TEAM_KEYS = [a.key for a in ACTIVITIES if a.team]  # the sign-up quests, in display order
+
+# The sign-up quests as (key, emoji, label) triples - kept for the signup/roster code, which only
+# ever deals with the four team quests. Derived from ACTIVITIES so the two never drift.
+QUEST_TYPES = [(a.key, a.emoji, a.label) for a in ACTIVITIES if a.team]
 
 # Full ordered rotation lists (verbatim from wiki.guildwars.com). Combat deliberately repeats modes
 # within its 28-day cycle - store the full list; never dedupe or use list.index() to find the offset.
@@ -334,44 +365,156 @@ CYCLES = {
         "Garden of Seborhin",
         "Grenth's Footprint",
     ],
+    # Wanted by the Shining Blade - the daily Krytan bounty target (21-day cycle).
+    "shining_blade": [
+        "Insatiable Vakar",
+        "Amalek the Unmerciful",
+        "Carnak the Hungry",
+        "Valis the Rampant",
+        "Cerris",
+        "Sarnia the Red-Handed",
+        "Destor the Truth Seeker",
+        "Selenas the Blunt",
+        "Justiciar Amilyn",
+        "Maximilian the Meticulous",
+        "Joh the Hostile",
+        "Barthimus the Provident",
+        "Calamitous",
+        "Greves the Overbearing",
+        "Lev the Condemned",
+        "Justiciar Marron",
+        "Justiciar Kasandra",
+        "Vess the Disputant",
+        "Justiciar Kimii",
+        "Zaln the Jaded",
+        "Justiciar Sevaan",
+    ],
+    # Vanguard quest from Lieutenant Langmar in the Eye of the North (9-day cycle). Stored as the
+    # full quest names (the wiki article titles).
+    "vanguard": [
+        "Vanguard Annihilation: Bandits",
+        "Vanguard Bounty: Utini Wupwup",
+        "Vanguard Rescue: Save the Ascalonian Noble",
+        "Vanguard Annihilation: Undead",
+        "Vanguard Bounty: Blazefiend Griefblade",
+        "Vanguard Rescue: Farmer Hamnet",
+        "Vanguard Annihilation: Charr",
+        "Vanguard Bounty: Countess Nadya",
+        "Vanguard Rescue: Footman Tate",
+    ],
+    # Nicholas Sandford's daily collection item (52-day cycle). Note: this cycle flips at 07:00 UTC,
+    # not 16:00 - see ACTIVITIES / RESET_HOUR. Items deliberately repeat within the cycle.
+    "sandford": [
+        "Grawl Necklace",
+        "Baked Husk",
+        "Skeletal Limb",
+        "Unnatural Seed",
+        "Enchanted Lodestone",
+        "Skale Fin",
+        "Icy Lodestone",
+        "Gargoyle Skull",
+        "Dull Carapace",
+        "Baked Husk",
+        "Red Iris Flower",
+        "Spider Leg",
+        "Skeletal Limb",
+        "Charr Carving",
+        "Enchanted Lodestone",
+        "Grawl Necklace",
+        "Icy Lodestone",
+        "Worn Belt",
+        "Gargoyle Skull",
+        "Unnatural Seed",
+        "Skale Fin",
+        "Red Iris Flower",
+        "Enchanted Lodestone",
+        "Skeletal Limb",
+        "Charr Carving",
+        "Spider Leg",
+        "Baked Husk",
+        "Gargoyle Skull",
+        "Unnatural Seed",
+        "Icy Lodestone",
+        "Grawl Necklace",
+        "Enchanted Lodestone",
+        "Worn Belt",
+        "Dull Carapace",
+        "Spider Leg",
+        "Gargoyle Skull",
+        "Icy Lodestone",
+        "Unnatural Seed",
+        "Worn Belt",
+        "Grawl Necklace",
+        "Baked Husk",
+        "Skeletal Limb",
+        "Red Iris Flower",
+        "Charr Carving",
+        "Skale Fin",
+        "Dull Carapace",
+        "Enchanted Lodestone",
+        "Charr Carving",
+        "Spider Leg",
+        "Red Iris Flower",
+        "Worn Belt",
+        "Dull Carapace",
+    ],
 }
 
 
-def zaishen_day(now=None):
-    """Return the date() of the Zaishen day that `now` (aware UTC datetime) falls in.
-    The day flips at 16:00 UTC, so we shift back 16h before taking the date."""
+def zaishen_day(now=None, reset_hour=RESET_HOUR_UTC):
+    """Return the date() of the daily period that `now` (aware UTC datetime) falls in for an activity
+    that flips at `reset_hour` UTC. We shift back `reset_hour` hours before taking the date, so a
+    timestamp before the reset still belongs to the previous day. Defaults to the 16:00 boundary."""
     if now is None:
         now = datetime.now(timezone.utc)
-    return (now.astimezone(timezone.utc) - timedelta(hours=RESET_HOUR_UTC)).date()
+    return (now.astimezone(timezone.utc) - timedelta(hours=reset_hour)).date()
 
 
-def next_reset(now=None):
-    """Return the aware-UTC datetime of the next 16:00 UTC reset at or after `now`."""
+def next_reset(now=None, reset_hour=RESET_HOUR_UTC):
+    """Return the aware-UTC datetime of the next `reset_hour`:00 UTC reset at or after `now`
+    (default: the 16:00 reset that governs the Zaishen quests)."""
     if now is None:
         now = datetime.now(timezone.utc)
     now = now.astimezone(timezone.utc)
-    today_reset = datetime(now.year, now.month, now.day, RESET_HOUR_UTC, tzinfo=timezone.utc)
+    today_reset = datetime(now.year, now.month, now.day, reset_hour, tzinfo=timezone.utc)
     return today_reset if now < today_reset else today_reset + timedelta(days=1)
 
 
+def activity_day(key, now=None):
+    """The date() of `key`'s current daily period containing `now`, using that activity's reset hour
+    (16:00 for everything except Nicholas Sandford, who flips at 07:00)."""
+    return zaishen_day(now, RESET_HOUR[key])
+
+
 def index_for(qtype, day):
-    """0-based active index for `qtype` on Zaishen day `day` (a date())."""
+    """0-based active index for `qtype` on the day `day` (a date() in that activity's own boundary)."""
     days = (day - EPOCH).days
     return (ANCHOR[qtype] + days) % len(CYCLES[qtype])
 
 
 def quest_for(qtype, day=None):
-    """Active quest name for `qtype` on the Zaishen day containing `day`/now."""
+    """Active quest/target/item name for `qtype`. With no `day`, uses the activity's current period
+    (its own reset hour). With a `day` (a date()), indexes that day directly."""
     if day is None:
-        day = zaishen_day()
+        day = activity_day(qtype)
     return CYCLES[qtype][index_for(qtype, day)]
 
 
-def all_quests(day=None):
-    """Return [(qtype, emoji, label, quest_name), ...] for the given Zaishen day (default: now)."""
-    if day is None:
-        day = zaishen_day()
-    return [(qt, emoji, label, CYCLES[qt][index_for(qt, day)]) for qt, emoji, label in QUEST_TYPES]
+def current_quests(now=None):
+    """[(key, emoji, label, name), ...] for EVERY activity, each resolved in its own current period
+    (so Sandford reflects the 07:00 flip even between 07:00 and 16:00 UTC). Used for the live message
+    and `/zaishen today`; callers filter to a guild's enabled activities."""
+    return [
+        (a.key, a.emoji, a.label, CYCLES[a.key][index_for(a.key, activity_day(a.key, now))])
+        for a in ACTIVITIES
+    ]
+
+
+def quests_on(day):
+    """[(key, emoji, label, name), ...] for every activity on calendar date `day` (each cycle indexed
+    by that date, matching the wiki's per-date daily-activities table). Used for previews + history,
+    where a single date labels the row."""
+    return [(a.key, a.emoji, a.label, CYCLES[a.key][index_for(a.key, day)]) for a in ACTIVITIES]
 
 
 def next_occurrence(qtype, name, on_or_after=None):
@@ -390,15 +533,15 @@ def next_occurrence(qtype, name, on_or_after=None):
 
 
 def types_with_quest(name):
-    """The quest types whose cycle contains `name` (case-insensitive). A single area can appear in
+    """The activities whose cycle contains `name` (case-insensitive). A single area can appear in
     more than one cycle - e.g. Raisu Palace is both a Mission and a Vanquish - so this returns a list
-    of (qtype, emoji, label, canonical_name) in display order."""
+    of (key, emoji, label, canonical_name) in display order, across every daily activity."""
     nl = name.casefold()
     out = []
-    for qt, emoji, label in QUEST_TYPES:
-        match = next((q for q in CYCLES[qt] if q.casefold() == nl), None)
+    for a in ACTIVITIES:
+        match = next((q for q in CYCLES[a.key] if q.casefold() == nl), None)
         if match:
-            out.append((qt, emoji, label, match))
+            out.append((a.key, a.emoji, a.label, match))
     return out
 
 

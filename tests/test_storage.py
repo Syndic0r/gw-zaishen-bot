@@ -304,8 +304,46 @@ def test_daily_recorded_for_history(tmp_path):
     fresh(tmp_path)
     storage.ensure_daily(ZDAY)
     rec = storage.dailies(ZDAY)
-    assert rec == {qt: zaishen.quest_for(qt, date(2026, 6, 27)) for qt in QTS}
+    # every activity is recorded for the day (not just the four team quests)
+    assert rec == {k: zaishen.quest_for(k, date(2026, 6, 27)) for k in zaishen.ACTIVITY_KEYS}
     assert rec["mission"] == "Blacktide Den"  # matches the verified schedule
+
+
+# ---- per-guild daily visibility --------------------------------------------
+def test_enabled_daily_keys_default_all(tmp_path):
+    fresh(tmp_path)
+    # never configured -> everything shown, in canonical order
+    assert storage.enabled_daily_keys(G1) == list(zaishen.ACTIVITY_KEYS)
+
+
+def test_set_dailies_subset_and_reset(tmp_path):
+    fresh(tmp_path)
+    storage.set_dailies(G1, ["sandford", "mission"])  # order-independent input
+    assert storage.enabled_daily_keys(G1) == ["mission", "sandford"]  # canonical order out
+    assert storage.get_guild_config(G1)["dailies"] == "mission,sandford"
+    # selecting every activity collapses back to NULL ("all")
+    storage.set_dailies(G1, list(zaishen.ACTIVITY_KEYS))
+    assert storage.get_guild_config(G1)["dailies"] is None
+    assert storage.enabled_daily_keys(G1) == list(zaishen.ACTIVITY_KEYS)
+
+
+def test_set_dailies_ignores_unknown_and_never_empty(tmp_path):
+    fresh(tmp_path)
+    storage.set_dailies(G1, ["mission", "bogus"])  # unknown key dropped
+    assert storage.enabled_daily_keys(G1) == ["mission"]
+    # a stored value that's entirely unknown falls back to all, never an empty message
+    storage._db().execute("UPDATE guild_config SET dailies = 'nope' WHERE guild_id = ?", (G1,))
+    storage._db().commit()
+    assert storage.enabled_daily_keys(G1) == list(zaishen.ACTIVITY_KEYS)
+
+
+def test_sign_all_scoped_to_keys(tmp_path):
+    fresh(tmp_path)
+    storage.sign_all(G1, ZDAY, 7, ["mission", "combat"])  # only these two
+    assert 7 in storage.signups(G1, ZDAY)["mission"]
+    assert 7 in storage.signups(G1, ZDAY)["combat"]
+    assert storage.signups(G1, ZDAY)["bounty"] == []
+    assert storage.signups(G1, ZDAY)["vanquish"] == []
 
 
 # ---- IGN professions -------------------------------------------------------

@@ -1,8 +1,10 @@
 # GW Zaishen
 
-A small Discord bot that posts **Guild Wars 1**'s four daily **Zaishen Challenge Quests**
-(Mission · Bounty · Combat · Vanquish) and keeps the message pinned to the bottom of a channel, with
-per-quest sign-up buttons so your crew can say who's up for today's run.
+A small Discord bot that posts **Guild Wars 1**'s daily activities - the four **Zaishen Challenge
+Quests** (Mission · Bounty · Combat · Vanquish), **Wanted by the Shining Blade**, the **Vanguard
+quest**, and **Nicholas Sandford**'s collection - and keeps the message pinned to the bottom of a
+channel, with per-quest sign-up buttons on the Zaishen quests so your crew can say who's up for
+today's run.
 
 **→ [gw-zaishen-bot.duckdns.org](https://gw-zaishen-bot.duckdns.org/)** - what it does + add it to your server.
 
@@ -11,16 +13,19 @@ part of the project that runs in Discord; the website and deployment live elsewh
 
 ## What it does
 
-- Computes the day's quests **offline** from the verified rotation cycles in
-  [`zaishen.py`](zaishen.py) - no scraping, no external API. Quests change at **16:00 UTC** (fixed,
-  no DST), matching the in-game Zaishen reset.
+- Covers every daily on the [wiki's Daily activities](https://wiki.guildwars.com/wiki/Daily_activities)
+  page; each server chooses which to show with `/config dailies` (all by default).
+- Computes them **offline** from the verified rotation cycles in [`zaishen.py`](zaishen.py) - no
+  scraping, no external API. Most dailies change at **16:00 UTC** (fixed, no DST), matching the
+  in-game Zaishen reset; Nicholas Sandford changes at **07:00 UTC**.
 - Posts one message per server in the channel an admin picks with `/setup`, and **keeps it as the
   most recent message** (edits in place, reposts at the bottom if chat pushes it up).
-- **Per-mission sign-up** - one toggle button per daily (🗺️🎯⚔️💀), plus ✅ All and 🧹 Sign off all.
-  Each quest shows its own roster.
+- **Per-mission sign-up** on the four Zaishen quests - one toggle button per quest (🗺️🎯⚔️💀), plus
+  ✅ All and 🧹 Sign off all; each shows its own roster. The other dailies are informational.
 - Remembers rosters (with timestamps) per server in SQLite; `/history` looks back over past days.
 - **Lookups + reminders** - `/zaishen when` finds the next day a quest is the daily, `/zaishen
-  upcoming` previews the coming days, and `/zaishen watch` DMs you when a quest you care about is up.
+  upcoming` previews the coming days, and `/zaishen watch` DMs you when a daily you care about is up
+  (covers all activities, not just the Zaishen quests).
 - Optional self-declared GW1 character names via `/ign` (a GW1 account has several; pick a favorite,
   with an optional profession, to show next to your handle on the roster).
 - No privileged intents, no message reading, no analytics - it only posts in one channel and manages
@@ -31,13 +36,14 @@ part of the project that runs in Discord; the website and deployment live elsewh
 | Command | Who | What |
 |---|---|---|
 | `/zaishen today` | anyone | Show today's dailies (ephemeral) |
-| `/zaishen when <quest>` | anyone | The next day a given quest/area is the daily |
+| `/zaishen when <quest>` | anyone | The next day a given quest/area/target is the daily |
 | `/zaishen upcoming [days]` | anyone | Preview the next few days (1-7, default 3) |
-| `/zaishen watch\|unwatch\|watching` | anyone | Opt in to a DM when a quest is the daily |
+| `/zaishen watch\|unwatch\|watching` | anyone | Opt in to a DM when a daily is up |
 | `/history show [days]` | anyone | Recent days' sign-ups in this server |
 | `/ign add\|remove\|favorite\|unfavorite\|profession\|who\|clear` | anyone | Register your GW1 character names (optional profession); pick a favorite to show on the roster |
 | `/setup #channel [role]` | admin | Choose the post channel + optional daily ping role |
 | `/config show` | admin | Show this server's settings |
+| `/config dailies` | admin | Choose which daily activities show in this server |
 | `/enable` · `/disable` | admin | Resume / pause posting in this server |
 | `/history clear\|enable\|disable` | admin | Clear stored history / toggle keeping it |
 | `/adminrole [role]` | Manage Server | Let a role use the admin commands |

@@ -19,48 +19,76 @@ ZDAY = date(2026, 6, 27)  # mission = Blacktide Den (verified in test_zaishen)
 # strings are deterministic regardless of the real clock.
 DAY_EPOCH = int(datetime(2026, 6, 27, 16, tzinfo=timezone.utc).timestamp())
 NEXT_RESET = datetime(2026, 6, 28, 16, tzinfo=timezone.utc)
-HEADER = f"# ⚔️ Guild Wars - Zaishen Dailies\n📅 **<t:{DAY_EPOCH}:D>** · next reset <t:{int(NEXT_RESET.timestamp())}:R>\n"
+HEADER = f"# ⚔️ Guild Wars - Daily Activities\n📅 **<t:{DAY_EPOCH}:D>** · next reset <t:{int(NEXT_RESET.timestamp())}:R>\n"
 
 
 @pytest.fixture(autouse=True)
 def _freeze(monkeypatch):
-    monkeypatch.setattr(zaishen, "zaishen_day", lambda now=None: ZDAY)
-    monkeypatch.setattr(zaishen, "next_reset", lambda now=None: NEXT_RESET)
+    # zaishen_day / next_reset now take a reset_hour (per-activity); the fixture pins the day + reset
+    # regardless, so every activity resolves deterministically to ZDAY's set.
+    monkeypatch.setattr(zaishen, "zaishen_day", lambda now=None, reset_hour=16: ZDAY)
+    monkeypatch.setattr(zaishen, "next_reset", lambda now=None, reset_hour=16: NEXT_RESET)
 
 
 def _fresh(tmp_path):
     storage.init(str(tmp_path / "t.db"), migrate=False)
 
 
+def _quest_line(key, emoji, label, name):
+    return f"{emoji} **{label}:** [{name}]({zaishen.wiki_url(name)})"
+
+
 # ---- render.content --------------------------------------------------------
 def test_content_dm_path_no_roster(tmp_path):
     _fresh(tmp_path)
-    out = render.content(None)  # DM path: no guild -> quests only, no roster lines, no footer
-    assert out == (
-        HEADER + "\n"
-        "🗺️ **Zaishen Mission:** [Blacktide Den](https://wiki.guildwars.com/wiki/Blacktide_Den)\n"
-        "🎯 **Zaishen Bounty:** [Admiral Kantoh](https://wiki.guildwars.com/wiki/Admiral_Kantoh)\n"
-        "⚔️ **Zaishen Combat:** [Random Arena](https://wiki.guildwars.com/wiki/Random_Arena)\n"
-        "💀 **Zaishen Vanquish:** [Kessex Peak](https://wiki.guildwars.com/wiki/Kessex_Peak)"
-    )
+    out = render.content(None)  # DM path: no guild -> every activity, no roster lines, no footer
+    expected = HEADER + "\n" + "\n".join(_quest_line(*row) for row in zaishen.quests_on(ZDAY))
+    assert out == expected
+    # the four team quests + the three informational dailies all appear
+    assert "🗺️ **Zaishen Mission:** [Blacktide Den]" in out
+    assert "🗡️ **Wanted by the Shining Blade:**" in out
+    assert "🛡️ **Vanguard Quest:**" in out
+    assert "🎁 **Nicholas Sandford:**" in out
     assert "nobody yet" not in out and "Tap a quest" not in out
 
 
 def test_content_guild_empty_roster(tmp_path):
     _fresh(tmp_path)
     out = render.content(111)  # in-server, nobody signed up yet
-    assert out == (
-        HEADER + "\n"
-        "🗺️ **Zaishen Mission:** [Blacktide Den](https://wiki.guildwars.com/wiki/Blacktide_Den)\n"
-        "   └ _nobody yet_\n"
-        "🎯 **Zaishen Bounty:** [Admiral Kantoh](https://wiki.guildwars.com/wiki/Admiral_Kantoh)\n"
-        "   └ _nobody yet_\n"
-        "⚔️ **Zaishen Combat:** [Random Arena](https://wiki.guildwars.com/wiki/Random_Arena)\n"
-        "   └ _nobody yet_\n"
-        "💀 **Zaishen Vanquish:** [Kessex Peak](https://wiki.guildwars.com/wiki/Kessex_Peak)\n"
-        "   └ _nobody yet_\n"
-        "\n-# Tap a quest to sign up • ✅ All for everything • 🧹 to sign off all."
+    team = set(zaishen.TEAM_KEYS)
+    body = []
+    for key, emoji, label, name in zaishen.quests_on(ZDAY):
+        body.append(_quest_line(key, emoji, label, name))
+        if key in team:  # only the four Zaishen quests carry a roster
+            body.append("   └ _nobody yet_")
+    expected = (
+        HEADER
+        + "\n"
+        + "\n".join(body)
+        + "\n\n-# Tap a quest to sign up • ✅ All for everything • 🧹 to sign off all."
     )
+    assert out == expected
+
+
+def test_content_info_dailies_never_get_a_roster(tmp_path):
+    _fresh(tmp_path)
+    out = render.content(111)
+    # the informational dailies are shown as plain lines - never followed by a roster line
+    for label in ("Wanted by the Shining Blade", "Vanguard Quest", "Nicholas Sandford"):
+        assert label in out
+    # exactly four roster placeholders (one per team quest), not seven
+    assert out.count("_nobody yet_") == len(zaishen.TEAM_KEYS)
+
+
+def test_content_respects_per_guild_visibility(tmp_path):
+    _fresh(tmp_path)
+    storage.set_dailies(111, ["mission", "sandford"])  # hide everything else
+    out = render.content(111)
+    assert "🗺️ **Zaishen Mission:**" in out
+    assert "🎁 **Nicholas Sandford:**" in out
+    assert "Zaishen Bounty" not in out and "Vanguard" not in out and "Shining Blade" not in out
+    # mission is a team quest so a roster shows; sandford is info-only so it doesn't
+    assert out.count("_nobody yet_") == 1
 
 
 def test_content_guild_with_signups_and_favorite(tmp_path):
@@ -118,3 +146,25 @@ def test_is_bot_admin_no_role_no_perm(tmp_path):
 
     # no admin role configured and no Manage Server -> denied
     assert bot._is_bot_admin(_interaction(manage_guild=False, role_ids=())) is False
+
+
+# ---- PagedList never overflows Discord's 2000-char message limit -----------
+def test_pagedlist_pages_stay_under_2000_chars():
+    from views import PagedList
+
+    # a long list (e.g. a busy /history) whose lines would blow past 2000 chars if not split
+    lines = [f"Line {i}: " + ("x" * 120) for i in range(200)]
+    view = PagedList(1, lines, title="Big list")
+    for i in range(len(view.pages)):
+        view.page = i
+        assert len(view.content()) <= 2000  # what actually gets sent
+    # nothing was dropped: every original line lives on some page
+    flat = [ln for page in view.pages for ln in page]
+    assert flat == lines
+
+
+def test_pagedlist_hard_truncates_a_single_giant_line():
+    from views import PagedList
+
+    view = PagedList(1, ["y" * 5000], title="Huge")
+    assert len(view.content()) <= 2000

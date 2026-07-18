@@ -41,11 +41,76 @@ def test_full_schedule_matches_wiki():
         assert zaishen.quest_for("vanquish", day) == vanquish, day
 
 
+# The three non-Zaishen dailies, verbatim from https://wiki.guildwars.com/wiki/Daily_activities
+# date -> (shining_blade, vanguard, sandford)
+EXTRA_SCHEDULE = {
+    date(2026, 7, 15): (
+        "Zaln the Jaded",
+        "Vanguard Annihilation: Charr",
+        "Enchanted Lodestone",
+    ),
+    date(2026, 7, 16): (
+        "Justiciar Sevaan",
+        "Vanguard Bounty: Countess Nadya",
+        "Grawl Necklace",
+    ),
+    date(2026, 7, 17): (
+        "Insatiable Vakar",
+        "Vanguard Rescue: Footman Tate",
+        "Icy Lodestone",
+    ),
+    date(2026, 7, 18): (
+        "Amalek the Unmerciful",
+        "Vanguard Annihilation: Bandits",
+        "Worn Belt",
+    ),
+    date(2026, 7, 19): (
+        "Carnak the Hungry",
+        "Vanguard Bounty: Utini Wupwup",
+        "Gargoyle Skull",
+    ),
+    date(2026, 7, 20): (
+        "Valis the Rampant",
+        "Vanguard Rescue: Save the Ascalonian Noble",
+        "Unnatural Seed",
+    ),
+}
+
+
+def test_extra_dailies_match_wiki():
+    for day, (shining, vanguard, sandford) in EXTRA_SCHEDULE.items():
+        assert zaishen.quest_for("shining_blade", day) == shining, day
+        assert zaishen.quest_for("vanguard", day) == vanguard, day
+        assert zaishen.quest_for("sandford", day) == sandford, day
+
+
 def test_cycle_lengths():
     assert len(zaishen.CYCLES["mission"]) == 60
     assert len(zaishen.CYCLES["bounty"]) == 50
     assert len(zaishen.CYCLES["combat"]) == 28
     assert len(zaishen.CYCLES["vanquish"]) == 136
+    assert len(zaishen.CYCLES["shining_blade"]) == 21
+    assert len(zaishen.CYCLES["vanguard"]) == 9
+    assert len(zaishen.CYCLES["sandford"]) == 52
+
+
+def test_activities_shape():
+    # every activity has a cycle + an anchor, and the team quests are exactly the four Zaishen ones
+    for a in zaishen.ACTIVITIES:
+        assert a.key in zaishen.CYCLES and a.key in zaishen.ANCHOR
+    assert zaishen.TEAM_KEYS == ["mission", "bounty", "combat", "vanquish"]
+    assert [qt for qt, _e, _l in zaishen.QUEST_TYPES] == zaishen.TEAM_KEYS
+
+
+def test_sandford_flips_at_0700_utc():
+    # Sandford changes at 07:00 UTC, so between 07:00 and 16:00 he is a day AHEAD of the 16:00 quests.
+    noon = datetime(2026, 7, 18, 12, 0, tzinfo=timezone.utc)
+    current = {k: n for k, _e, _l, n in zaishen.current_quests(noon)}
+    assert current["sandford"] == "Worn Belt"  # already 2026-07-18's item (flipped at 07:00)
+    assert current["mission"] == "D'Alessio Seaboard"  # still 2026-07-17's (flips at 16:00)
+    # just before 07:00 he is still on the previous day's item
+    early = datetime(2026, 7, 18, 6, 59, tzinfo=timezone.utc)
+    assert {k: n for k, _e, _l, n in zaishen.current_quests(early)}["sandford"] == "Icy Lodestone"
 
 
 def test_day_flips_at_1600_utc():
@@ -102,9 +167,14 @@ def test_types_with_quest():
     # canonical capitalization is returned regardless of input case
     assert zaishen.types_with_quest("thirsty river")[0][3] == "Thirsty River"
     assert zaishen.types_with_quest("nope") == []
+    # the new dailies are looked up too (so /zaishen when + watch cover them)
+    assert zaishen.types_with_quest("Zaln the Jaded")[0][0] == "shining_blade"
+    assert zaishen.types_with_quest("Enchanted Lodestone")[0][0] == "sandford"
 
 
 def test_all_quest_names_unique_sorted():
     names = zaishen.all_quest_names()
     assert names == sorted(set(names), key=str.casefold)
     assert "Thirsty River" in names and "Sparkfly Swamp" in names
+    # names from the new cycles are included for autocomplete
+    assert "Insatiable Vakar" in names and "Worn Belt" in names

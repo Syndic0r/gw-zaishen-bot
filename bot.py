@@ -3,13 +3,15 @@
 Guild Wars 1 Zaishen daily-quest Discord bot - entrypoint.
 
 Multi-tenant: serves many Discord servers at once. Each server's admin runs `/setup #channel` to
-choose where the daily message goes (and an optional ping role). The bot posts today's four Zaishen
-Challenge Quests (Mission / Bounty / Combat / Vanquish) there and keeps that message pinned to the
-BOTTOM of the channel (edits it in place while it's last; deletes + reposts at the bottom if chat
-pushed it up). The message carries one toggle button per quest plus "All" / "Sign off all"; the
-per-quest rosters are remembered per server in SQLite and shown on the message, resetting at the
-16:00 UTC daily reset (when a fresh quest set is posted and the server's optional ping role is
-notified once).
+choose where the daily message goes (and an optional ping role). The bot posts the day's Guild Wars
+daily activities there - the four Zaishen Challenge Quests (Mission / Bounty / Combat / Vanquish),
+Wanted by the Shining Blade, the Vanguard quest, and Nicholas Sandford's collection - and keeps that
+message pinned to the BOTTOM of the channel (edits it in place while it's last; deletes + reposts at
+the bottom if chat pushed it up). The four Zaishen quests carry a toggle button each plus "All" /
+"Sign off all"; their per-quest rosters are remembered per server in SQLite and shown on the message,
+resetting at the 16:00 UTC daily reset (when a fresh set is posted and the server's optional ping
+role is notified once). A server picks which activities to show with `/config dailies` (all by
+default); the informational dailies have no roster.
 
 Admin commands accept either the Manage Server permission or a per-server bot-admin role (/adminrole).
 
@@ -19,7 +21,8 @@ Slash commands:
   /enable                - (admin) resume posting with the saved config
   /adminrole [role]      - (Manage Server) set/clear a role allowed to use the admin commands
   /config show           - (admin) show this server's settings
-  /zaishen today         - show today's Zaishen dailies (ephemeral; works anywhere)
+  /config dailies        - (admin) choose which daily activities show here
+  /zaishen today         - show today's dailies (ephemeral; works anywhere)
   /zaishen when <quest>  - the next day a given quest is the daily
   /zaishen upcoming [days] - preview the next few days
   /zaishen watch|unwatch|watching - opt-in DM reminders when a quest is the daily
@@ -60,8 +63,10 @@ tree.add_command(
 )  # /ign add | remove | favorite | unfavorite | profession | who | clear
 
 esc = discord.utils.escape_markdown
-QT_EMOJI = {qt: emoji for qt, emoji, _label in zaishen.QUEST_TYPES}
-QT_LABEL = {qt: label for qt, _emoji, label in zaishen.QUEST_TYPES}
+# emoji + label for EVERY activity (watches and history can reference any daily, not just the four
+# team quests), keyed by activity key.
+QT_EMOJI = {a.key: a.emoji for a in zaishen.ACTIVITIES}
+QT_LABEL = {a.key: a.label for a in zaishen.ACTIVITIES}
 _loop_started = False
 
 
@@ -109,7 +114,9 @@ async def refresh_guild(gconf):
         ping_already_done = storage.ping_done_for_today(guild_id)
 
     content = render.content(guild_id)  # synchronous read of the latest roster
-    view = ZaishenView()
+    # only render buttons for the team quests this server shows; if it hides them all, post with none.
+    team_keys = [k for k in storage.enabled_daily_keys(guild_id) if k in zaishen.TEAM_KEYS]
+    view = ZaishenView(team_keys) if team_keys else None
 
     # is our message still the last one in the channel? (network - lock NOT held)
     last = None
@@ -317,7 +324,7 @@ async def zaishen_upcoming(
     for d in range(1, days + 1):
         day = today + timedelta(days=d)
         lines = [f"📅 **<t:{_reset_epoch(day)}:D>**"]
-        for qt, emoji, label, name in zaishen.all_quests(day):
+        for _key, emoji, label, name in zaishen.quests_on(day):
             lines.append(f"{emoji} **{label}:** [{name}]({zaishen.wiki_url(name)})")
         blocks.append("\n".join(lines))
     await interaction.response.send_message(
@@ -645,6 +652,11 @@ async def config_show(interaction: discord.Interaction):
         return
     ping = f"<@&{gc['ping_role_id']}>" if gc["ping_role_id"] else "_none_"
     admin = f"<@&{gc['admin_role_id']}>" if gc["admin_role_id"] else "_Manage Server only_"
+    shown = storage.enabled_daily_keys(interaction.guild_id)
+    if len(shown) == len(zaishen.ACTIVITY_KEYS):
+        dailies = "all"
+    else:
+        dailies = ", ".join(a.label for a in zaishen.ACTIVITIES if a.key in set(shown))
     lines = [
         "**This server's GW Zaishen settings**",
         f"• Channel: <#{gc['channel_id']}>",
@@ -652,9 +664,79 @@ async def config_show(interaction: discord.Interaction):
         f"• Bot-admin role: {admin}",
         f"• Status: {'✅ posting' if gc['enabled'] else '⏸️ paused (use `/enable`)'}",
         f"• Sign-up history: {'kept' if gc['keep_history'] else 'not kept (purged each reset)'}",
+        f"• Dailies shown: {dailies} (change with `/config dailies`)",
     ]
     await interaction.response.send_message(
         "\n".join(lines), ephemeral=True, allowed_mentions=NONE_MENTIONS
+    )
+
+
+class DailyPickerView(discord.ui.View):
+    """Ephemeral admin picker for which daily activities this server shows. A single multi-select
+    lists every activity, pre-checked to the current choice; only the invoker can use it. Saving
+    stores the choice and reposts the daily message so it updates right away."""
+
+    def __init__(self, author_id: int, guild_id: int, enabled_keys):
+        super().__init__(timeout=180)
+        self.author_id = author_id
+        self.guild_id = guild_id
+        on = set(enabled_keys)
+        options = [
+            discord.SelectOption(label=a.label, value=a.key, emoji=a.emoji, default=a.key in on)
+            for a in zaishen.ACTIVITIES
+        ]
+        self.select = discord.ui.Select(
+            placeholder="Pick the dailies to show here",
+            min_values=1,  # at least one - an empty daily message would be pointless
+            max_values=len(options),
+            options=options,
+        )
+        self.select.callback = self._on_select
+        self.add_item(self.select)
+
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        if interaction.user.id != self.author_id:
+            await interaction.response.send_message("This menu isn't yours.", ephemeral=True)
+            return False
+        return True
+
+    async def _on_select(self, interaction: discord.Interaction):
+        chosen = set(self.select.values)
+        async with storage.lock:
+            storage.set_dailies(self.guild_id, chosen)
+            gconf = storage.get_guild_config(self.guild_id)
+        shown = [a.label for a in zaishen.ACTIVITIES if a.key in chosen]
+        all_on = len(chosen) == len(zaishen.ACTIVITY_KEYS)
+        self.select.disabled = True
+        await interaction.response.edit_message(
+            content=(
+                "✅ Now showing **all dailies**."
+                if all_on
+                else "✅ Now showing: " + ", ".join(shown) + "."
+            )
+            + "\n-# The daily message updates in a moment.",
+            view=self,
+        )
+        # repost right away rather than waiting for the next loop tick
+        if gconf and gconf["enabled"] and gconf["channel_id"]:
+            try:
+                await refresh_guild(gconf)
+            except Exception as e:
+                print(f"config dailies refresh error: {e!r}", flush=True)
+
+
+@config_grp.command(name="dailies", description="Choose which daily activities show here (admin)")
+async def config_dailies(interaction: discord.Interaction):
+    if await _deny_if_not_admin(interaction):
+        return
+    enabled = storage.enabled_daily_keys(interaction.guild_id)
+    view = DailyPickerView(interaction.user.id, interaction.guild_id, enabled)
+    await interaction.response.send_message(
+        "**Which dailies should show in this server?**\n"
+        "All are shown by default. Deselect any you want to hide - the four Zaishen Challenge Quests "
+        "keep their sign-up buttons; the rest are informational.",
+        view=view,
+        ephemeral=True,
     )
 
 

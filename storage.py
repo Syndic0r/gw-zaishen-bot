@@ -6,7 +6,8 @@ keyed by `guild_id`. The day's quests themselves are the same worldwide, so `dai
 and IGNs are a user attribute, so `ign` stays global too.
 
 Tables:
-  guild_config(guild_id, channel_id, ping_role_id, enabled, created_at)  per-server setup (/setup)
+  guild_config(guild_id, channel_id, ping_role_id, admin_role_id, enabled, keep_history, dailies,
+               created_at)                   per-server setup (/setup, /adminrole, /config)
   pinned(guild_id, message_id, zday)         the current pinned message, per server
   daily(zday, quest_type, quest_name)        each day's computed quests, recorded for history (global)
   signup(guild_id, zday, quest_type, user_id, signed_up_at)  who's up for which quest, per server
@@ -45,6 +46,7 @@ CREATE TABLE IF NOT EXISTS guild_config (
     admin_role_id INTEGER,  -- a role allowed to run admin commands (besides Manage Server)
     enabled       INTEGER NOT NULL DEFAULT 1,
     keep_history  INTEGER NOT NULL DEFAULT 1,  -- retain past days' signups for /history show
+    dailies       TEXT,   -- CSV of shown activity keys; NULL = show all (the default)
     created_at    TEXT    NOT NULL
 );
 CREATE TABLE IF NOT EXISTS pinned (
@@ -179,6 +181,8 @@ def _ensure_columns():
         _db().execute("ALTER TABLE guild_config ADD COLUMN keep_history INTEGER NOT NULL DEFAULT 1")
     if "admin_role_id" not in cols:
         _db().execute("ALTER TABLE guild_config ADD COLUMN admin_role_id INTEGER")
+    if "dailies" not in cols:
+        _db().execute("ALTER TABLE guild_config ADD COLUMN dailies TEXT")
     # ign gained an optional `profession` column after the multi-name migration shipped
     icols = _cols("ign")
     if icols and "profession" not in icols:
@@ -296,12 +300,12 @@ def set_guild_config(guild_id, channel_id, ping_role_id=None):
 
 def get_guild_config(guild_id):
     """A guild's config row (guild_id, channel_id, ping_role_id, admin_role_id, enabled,
-    keep_history), or None."""
+    keep_history, dailies), or None."""
     return (
         _db()
         .execute(
-            "SELECT guild_id, channel_id, ping_role_id, admin_role_id, enabled, keep_history "
-            "FROM guild_config WHERE guild_id = ?",
+            "SELECT guild_id, channel_id, ping_role_id, admin_role_id, enabled, keep_history, "
+            "dailies FROM guild_config WHERE guild_id = ?",
             (guild_id,),
         )
         .fetchone()
@@ -311,12 +315,12 @@ def get_guild_config(guild_id):
 def configured_guilds():
     """All guilds the bot should actively post in (enabled + have a channel). Selects the SAME column
     set as get_guild_config so both return identically-shaped rows - callers can read any config field
-    (e.g. admin_role_id) off either without a KeyError footgun."""
+    (e.g. admin_role_id, dailies) off either without a KeyError footgun."""
     return (
         _db()
         .execute(
-            "SELECT guild_id, channel_id, ping_role_id, admin_role_id, enabled, keep_history "
-            "FROM guild_config WHERE enabled = 1 AND channel_id IS NOT NULL"
+            "SELECT guild_id, channel_id, ping_role_id, admin_role_id, enabled, keep_history, "
+            "dailies FROM guild_config WHERE enabled = 1 AND channel_id IS NOT NULL"
         )
         .fetchall()
     )
@@ -368,6 +372,38 @@ def set_admin_role(guild_id, role_id):
         (guild_id, role_id, _now()),
     )
     _db().commit()
+
+
+def set_dailies(guild_id, keys):
+    """Choose which daily activities this guild shows on its message. `keys` is an iterable of
+    activity keys; passing None or the full set stores NULL, meaning "show all" (the default). Only
+    valid keys are kept, in canonical order. Upserts so it works even before /setup (caller holds
+    `lock`)."""
+    all_keys = zaishen.ACTIVITY_KEYS
+    wanted = set(keys) if keys is not None else set(all_keys)
+    kept = [k for k in all_keys if k in wanted]
+    # NULL means "all shown" - store it whenever every activity is enabled (or nothing valid was
+    # passed), so the default stays represented as NULL rather than a full CSV.
+    value = None if not kept or len(kept) == len(all_keys) else ",".join(kept)
+    _db().execute(
+        "INSERT INTO guild_config(guild_id, dailies, created_at) VALUES (?, ?, ?) "
+        "ON CONFLICT(guild_id) DO UPDATE SET dailies = excluded.dailies",
+        (guild_id, value, _now()),
+    )
+    _db().commit()
+
+
+def enabled_daily_keys(guild_id):
+    """The activity keys this guild shows, in canonical (display) order. A guild that was never
+    configured - or one set to "all" - shows every activity. An unrecognized stored key is ignored,
+    and if nothing valid remains we fall back to showing all (never an empty message)."""
+    row = get_guild_config(guild_id)
+    raw = row["dailies"] if row else None
+    if not raw:
+        return list(zaishen.ACTIVITY_KEYS)
+    wanted = set(raw.split(","))
+    kept = [k for k in zaishen.ACTIVITY_KEYS if k in wanted]
+    return kept or list(zaishen.ACTIVITY_KEYS)
 
 
 def clear_history(guild_id):
@@ -448,7 +484,7 @@ def begin_day_rollover(guild_id):
 def ensure_daily(zday):
     """Record the four computed quests for `zday` if not already stored (idempotent)."""
     day = date.fromisoformat(zday)
-    rows = [(zday, qt, name) for qt, _emoji, _label, name in zaishen.all_quests(day)]
+    rows = [(zday, key, name) for key, _emoji, _label, name in zaishen.quests_on(day)]
     _db().executemany(
         "INSERT OR IGNORE INTO daily(zday, quest_type, quest_name) VALUES (?, ?, ?)", rows
     )
@@ -503,13 +539,16 @@ def toggle(guild_id, zday, quest_type, uid):
     return signed
 
 
-def sign_all(guild_id, zday, uid):
-    """Sign a user up for all four quests (caller holds `lock`). Idempotent - keeps existing rows."""
+def sign_all(guild_id, zday, uid, keys=None):
+    """Sign a user up for several quests at once (caller holds `lock`). `keys` limits it to those
+    team-quest keys; None means all four. Idempotent - keeps existing rows."""
+    if keys is None:
+        keys = [qt for qt, _emoji, _label in zaishen.QUEST_TYPES]
     now = _now()
     _db().executemany(
         "INSERT OR IGNORE INTO signup(guild_id, zday, quest_type, user_id, signed_up_at) "
         "VALUES (?, ?, ?, ?, ?)",
-        [(guild_id, zday, qt, uid, now) for qt, _emoji, _label in zaishen.QUEST_TYPES],
+        [(guild_id, zday, qt, uid, now) for qt in keys],
     )
     _db().commit()
 
@@ -709,7 +748,7 @@ def watches_for(uid):
 def watchers_for_day(day):
     """[(user_id, [(quest_type, quest_name), ...]), ...] for users whose watched quest is active on
     `day`. Used to DM opt-in reminders once per Zaishen day."""
-    active = {(qt, nm) for qt, _e, _l, nm in zaishen.all_quests(day)}
+    active = {(key, nm) for key, _e, _l, nm in zaishen.quests_on(day)}
     by_user = {}
     for r in _db().execute("SELECT user_id, quest_type, quest_name FROM watch"):
         key = (r["quest_type"], r["quest_name"])
