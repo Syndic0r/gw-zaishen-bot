@@ -3,7 +3,7 @@
 A small Discord bot that posts **Guild Wars 1**'s daily activities - the four **Zaishen Challenge
 Quests** (Mission · Bounty · Combat · Vanquish), **Wanted by the Shining Blade**, the **Vanguard
 quest**, and **Nicholas Sandford**'s collection - and keeps the message pinned to the bottom of a
-channel, with per-quest sign-up buttons on the Zaishen quests so your crew can say who's up for
+channel, with per-quest sign-up buttons on the group quests so your crew can say who's up for
 today's run.
 
 **→ [gw-zaishen-bot.duckdns.org](https://gw-zaishen-bot.duckdns.org/)** - what it does + add it to your server.
@@ -20,8 +20,9 @@ part of the project that runs in Discord; the website and deployment live elsewh
   in-game Zaishen reset; Nicholas Sandford changes at **07:00 UTC**.
 - Posts one message per server in the channel an admin picks with `/setup`, and **keeps it as the
   most recent message** (edits in place, reposts at the bottom if chat pushes it up).
-- **Per-mission sign-up** on the four Zaishen quests - one toggle button per quest (🗺️🎯⚔️💀), plus
-  ✅ All and 🧹 Sign off all; each shows its own roster. The other dailies are informational.
+- **Per-mission sign-up** on the six group quests (the four Zaishen quests plus Shining Blade and
+  Vanguard) - one toggle button per quest (🗺️🎯⚔️💀🗡️🛡️), plus ✅ All and 🧹 Sign off all; each
+  shows its own roster. Nicholas Sandford is a solo turn-in, so it's an info-only line.
 - Remembers rosters (with timestamps) per server in SQLite; `/history` looks back over past days.
 - **Lookups + reminders** - `/zaishen when` finds the next day a quest is the daily, `/zaishen
   upcoming` previews the coming days, and `/zaishen watch` DMs you when a daily you care about is up

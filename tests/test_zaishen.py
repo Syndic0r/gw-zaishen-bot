@@ -95,10 +95,19 @@ def test_cycle_lengths():
 
 
 def test_activities_shape():
-    # every activity has a cycle + an anchor, and the team quests are exactly the four Zaishen ones
+    # every activity has a cycle + an anchor; the team (sign-up) quests are the four Zaishen ones
+    # plus the two other group dailies, while Nicholas Sandford stays info-only.
     for a in zaishen.ACTIVITIES:
         assert a.key in zaishen.CYCLES and a.key in zaishen.ANCHOR
-    assert zaishen.TEAM_KEYS == ["mission", "bounty", "combat", "vanquish"]
+    assert zaishen.TEAM_KEYS == [
+        "mission",
+        "bounty",
+        "combat",
+        "vanquish",
+        "shining_blade",
+        "vanguard",
+    ]
+    assert "sandford" not in zaishen.TEAM_KEYS
     assert [qt for qt, _e, _l in zaishen.QUEST_TYPES] == zaishen.TEAM_KEYS
 
 

@@ -59,25 +59,27 @@ PROFESSIONS = [
     "Dervish",
 ]
 
-# Every daily activity, in display order. `team` marks the ones players sign up for as a group (the
-# four Zaishen Challenge Quests); the rest are informational (a solo bounty, a quest, an item
-# collector) and are shown without a roster. `reset_hour` is the UTC hour the activity flips.
-Activity = namedtuple("Activity", "key emoji label reset_hour team")
+# Every daily activity, in display order. `team` marks the ones players sign up for as a group and
+# so get a roster + a button; the rest are informational lines. The Zaishen Challenge Quests plus the
+# two other group activities (Wanted by the Shining Blade, the Vanguard quest) are team; Nicholas
+# Sandford is a solo item turn-in, so it stays info-only. `reset_hour` is the UTC hour the activity
+# flips; `short` is the (compact) button label.
+Activity = namedtuple("Activity", "key emoji label reset_hour team short")
 ACTIVITIES = [
-    Activity("mission", "🗺️", "Zaishen Mission", 16, True),
-    Activity("bounty", "🎯", "Zaishen Bounty", 16, True),
-    Activity("combat", "⚔️", "Zaishen Combat", 16, True),
-    Activity("vanquish", "💀", "Zaishen Vanquish", 16, True),
-    Activity("shining_blade", "🗡️", "Wanted by the Shining Blade", 16, False),
-    Activity("vanguard", "🛡️", "Vanguard Quest", 16, False),
-    Activity("sandford", "🎁", "Nicholas Sandford", 7, False),
+    Activity("mission", "🗺️", "Zaishen Mission", 16, True, "Mission"),
+    Activity("bounty", "🎯", "Zaishen Bounty", 16, True, "Bounty"),
+    Activity("combat", "⚔️", "Zaishen Combat", 16, True, "Combat"),
+    Activity("vanquish", "💀", "Zaishen Vanquish", 16, True, "Vanquish"),
+    Activity("shining_blade", "🗡️", "Wanted by the Shining Blade", 16, True, "Shining Blade"),
+    Activity("vanguard", "🛡️", "Vanguard Quest", 16, True, "Vanguard"),
+    Activity("sandford", "🎁", "Nicholas Sandford", 7, False, "Sandford"),
 ]
 ACTIVITY_KEYS = [a.key for a in ACTIVITIES]
 RESET_HOUR = {a.key: a.reset_hour for a in ACTIVITIES}
 TEAM_KEYS = [a.key for a in ACTIVITIES if a.team]  # the sign-up quests, in display order
 
 # The sign-up quests as (key, emoji, label) triples - kept for the signup/roster code, which only
-# ever deals with the four team quests. Derived from ACTIVITIES so the two never drift.
+# ever deals with the team quests. Derived from ACTIVITIES so the two never drift.
 QUEST_TYPES = [(a.key, a.emoji, a.label) for a in ACTIVITIES if a.team]
 
 # Full ordered rotation lists (verbatim from wiki.guildwars.com). Combat deliberately repeats modes

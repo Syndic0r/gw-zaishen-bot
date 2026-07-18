@@ -7,11 +7,12 @@ choose where the daily message goes (and an optional ping role). The bot posts t
 daily activities there - the four Zaishen Challenge Quests (Mission / Bounty / Combat / Vanquish),
 Wanted by the Shining Blade, the Vanguard quest, and Nicholas Sandford's collection - and keeps that
 message pinned to the BOTTOM of the channel (edits it in place while it's last; deletes + reposts at
-the bottom if chat pushed it up). The four Zaishen quests carry a toggle button each plus "All" /
-"Sign off all"; their per-quest rosters are remembered per server in SQLite and shown on the message,
-resetting at the 16:00 UTC daily reset (when a fresh set is posted and the server's optional ping
-role is notified once). A server picks which activities to show with `/config dailies` (all by
-default); the informational dailies have no roster.
+the bottom if chat pushed it up). The team quests - the four Zaishen quests plus Wanted by the
+Shining Blade and the Vanguard quest - carry a toggle button each plus "All" / "Sign off all"; their
+per-quest rosters are remembered per server in SQLite and shown on the message, resetting at the
+16:00 UTC daily reset (when a fresh set is posted and the server's optional ping role is notified
+once). Nicholas Sandford is a solo turn-in, so it's an info-only line (and shows its own 07:00 UTC
+reset). A server picks which activities to show with `/config dailies` (all by default).
 
 Admin commands accept either the Manage Server permission or a per-server bot-admin role (/adminrole).
 
@@ -733,8 +734,9 @@ async def config_dailies(interaction: discord.Interaction):
     view = DailyPickerView(interaction.user.id, interaction.guild_id, enabled)
     await interaction.response.send_message(
         "**Which dailies should show in this server?**\n"
-        "All are shown by default. Deselect any you want to hide - the four Zaishen Challenge Quests "
-        "keep their sign-up buttons; the rest are informational.",
+        "All are shown by default. Deselect any you want to hide - the team quests (the four Zaishen "
+        "quests plus Shining Blade and Vanguard) keep their sign-up buttons; Nicholas Sandford is an "
+        "info-only line.",
         view=view,
         ephemeral=True,
     )

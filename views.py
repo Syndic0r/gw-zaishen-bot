@@ -1,15 +1,16 @@
 """
 Discord UI: the persistent per-mission sign-up buttons on the daily message.
 
-Row 0: one toggle button per team quest a server shows (🗺️ Mission / 🎯 Bounty / ⚔️ Combat /
-       💀 Vanquish) - tap to sign up for that quest, tap again to sign off just that one. Only the
-       four Zaishen Challenge Quests get buttons; the informational dailies (Shining Blade, Vanguard,
-       Nicholas Sandford) never do.
-Row 1: ✅ All (sign up for every team quest shown) and 🧹 Sign off all (clear yourself from all).
+Rows 0-1: one toggle button per team quest a server shows - the four Zaishen quests
+       (🗺️ Mission / 🎯 Bounty / ⚔️ Combat / 💀 Vanquish) on row 0, the two other group dailies
+       (🗡️ Shining Blade / 🛡️ Vanguard) on row 1. Tap to sign up for that quest, tap again to sign
+       off just that one. Nicholas Sandford is a solo turn-in, so it stays an info-only line (no
+       button).
+Row 2: ✅ All (sign up for every team quest shown) and 🧹 Sign off all (clear yourself from all).
 
 All buttons have stable custom_ids so the view is persistent (re-attached on startup via add_view),
 i.e. it keeps working across bot restarts. A per-message view only carries the buttons for the
-quests that server shows; the startup add_view registers all four so every custom_id still routes.
+quests that server shows; the startup add_view registers all of them so every custom_id still routes.
 """
 
 import discord
@@ -92,21 +93,31 @@ class ZaishenView(discord.ui.View):
     def __init__(self, team_keys=None):
         super().__init__(timeout=None)
         shown = set(team_keys) if team_keys is not None else set(zaishen.TEAM_KEYS)
-        for qt, emoji, _label in zaishen.QUEST_TYPES:
-            if qt not in shown:
+        team = [a for a in zaishen.ACTIVITIES if a.team]
+        # Row by position in the full team list (4 per row): Zaishen quests on row 0, the extra group
+        # dailies on row 1. Using the full-list index keeps that grouping stable no matter which
+        # quests a server has hidden. Discord allows up to 5 buttons per row.
+        for i, a in enumerate(team):
+            if a.key not in shown:
                 continue
             btn = discord.ui.Button(
-                emoji=emoji,
-                label=qt.capitalize(),
+                emoji=a.emoji,
+                label=a.short,
                 style=discord.ButtonStyle.secondary,
-                custom_id=f"{QUEST_PREFIX}{qt}",
-                row=0,
+                custom_id=f"{QUEST_PREFIX}{a.key}",
+                row=i // 4,
             )
-            btn.callback = self._quest_cb(qt)
+            btn.callback = self._quest_cb(a.key)
             self.add_item(btn)
 
+        # the action buttons sit on their own row below every quest row
+        action_row = (len(team) - 1) // 4 + 1
         all_btn = discord.ui.Button(
-            emoji="✅", label="All", style=discord.ButtonStyle.success, custom_id=ALL_ID, row=1
+            emoji="✅",
+            label="All",
+            style=discord.ButtonStyle.success,
+            custom_id=ALL_ID,
+            row=action_row,
         )
         all_btn.callback = self._all_cb
         self.add_item(all_btn)
@@ -116,7 +127,7 @@ class ZaishenView(discord.ui.View):
             label="Sign off all",
             style=discord.ButtonStyle.secondary,
             custom_id=OFFALL_ID,
-            row=1,
+            row=action_row,
         )
         off_btn.callback = self._offall_cb
         self.add_item(off_btn)

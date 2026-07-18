@@ -35,7 +35,12 @@ def _fresh(tmp_path):
 
 
 def _quest_line(key, emoji, label, name):
-    return f"{emoji} **{label}:** [{name}]({zaishen.wiki_url(name)})"
+    line = f"{emoji} **{label}:** [{name}]({zaishen.wiki_url(name)})"
+    # activities on a non-16:00 clock (Nicholas Sandford) show their own reset inline; the fixture
+    # pins next_reset to NEXT_RESET regardless of the reset hour.
+    if zaishen.RESET_HOUR[key] != zaishen.RESET_HOUR_UTC:
+        line += f" · resets <t:{int(NEXT_RESET.timestamp())}:R>"
+    return line
 
 
 # ---- render.content --------------------------------------------------------
@@ -59,7 +64,7 @@ def test_content_guild_empty_roster(tmp_path):
     body = []
     for key, emoji, label, name in zaishen.quests_on(ZDAY):
         body.append(_quest_line(key, emoji, label, name))
-        if key in team:  # only the four Zaishen quests carry a roster
+        if key in team:  # the team (sign-up) quests carry a roster; Sandford does not
             body.append("   └ _nobody yet_")
     expected = (
         HEADER
@@ -70,14 +75,15 @@ def test_content_guild_empty_roster(tmp_path):
     assert out == expected
 
 
-def test_content_info_dailies_never_get_a_roster(tmp_path):
+def test_content_team_quests_get_a_roster_sandford_does_not(tmp_path):
     _fresh(tmp_path)
     out = render.content(111)
-    # the informational dailies are shown as plain lines - never followed by a roster line
     for label in ("Wanted by the Shining Blade", "Vanguard Quest", "Nicholas Sandford"):
         assert label in out
-    # exactly four roster placeholders (one per team quest), not seven
+    # one roster placeholder per team quest (Sandford, the only info-only daily, gets none)
     assert out.count("_nobody yet_") == len(zaishen.TEAM_KEYS)
+    # Sandford shows its own 07:00 reset inline (the header countdown is the 16:00 one)
+    assert "🎁 **Nicholas Sandford:**" in out and "· resets <t:" in out
 
 
 def test_content_respects_per_guild_visibility(tmp_path):

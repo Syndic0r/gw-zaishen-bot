@@ -1,6 +1,7 @@
 """Builds the daily message text: each daily activity a server shows, with a sign-up roster on the
-four Zaishen Challenge Quests (the team quests). Which activities appear is per-server (see
-`storage.enabled_daily_keys`); all are shown by default."""
+team quests (the four Zaishen Challenge Quests plus Wanted by the Shining Blade and the Vanguard
+quest). Nicholas Sandford is a solo turn-in, so it's an info-only line. Which activities appear is
+per-server (see `storage.enabled_daily_keys`); all are shown by default."""
 
 from datetime import datetime, timezone
 
@@ -60,7 +61,14 @@ def content(guild_id=None):
     for key, emoji, label, name in zaishen.current_quests(now):
         if key not in enabled:
             continue
-        lines.append(f"{emoji} **{label}:** [{name}]({zaishen.wiki_url(name)})")
+        line = f"{emoji} **{label}:** [{name}]({zaishen.wiki_url(name)})"
+        # the header's "next reset" is the 16:00 UTC one; an activity on a different clock (Nicholas
+        # Sandford at 07:00) shows its own next reset inline so the countdown isn't misleading.
+        reset_hour = zaishen.RESET_HOUR[key]
+        if reset_hour != zaishen.RESET_HOUR_UTC:
+            own_reset = int(zaishen.next_reset(now, reset_hour).timestamp())
+            line += f" · resets <t:{own_reset}:R>"
+        lines.append(line)
         if guild_id is None or key not in team:
             continue  # info-only dailies (and the DM view) get no roster line
         shown_team = True
