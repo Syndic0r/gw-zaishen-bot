@@ -24,8 +24,8 @@ def content(guild_id=None):
     quests.
 
     With a `guild_id`, only that server's enabled activities appear, the team quests carry their
-    roster, and the sign-up footer is shown (the pinned message, and `/zaishen today` in a server).
-    Without one (e.g. `/zaishen today` in a DM), every activity is shown and there are no rosters."""
+    roster, and the sign-up footer is shown (the pinned message, and `/daily today` in a server).
+    Without one (e.g. `/daily today` in a DM), every activity is shown and there are no rosters."""
     now = datetime.now(timezone.utc)
     day = zaishen.zaishen_day()  # the 16:00 Zaishen day - governs the header date + next reset
     zday = day.isoformat()

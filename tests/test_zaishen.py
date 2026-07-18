@@ -176,7 +176,7 @@ def test_types_with_quest():
     # canonical capitalization is returned regardless of input case
     assert zaishen.types_with_quest("thirsty river")[0][3] == "Thirsty River"
     assert zaishen.types_with_quest("nope") == []
-    # the new dailies are looked up too (so /zaishen when + watch cover them)
+    # the new dailies are looked up too (so /daily when + watch cover them)
     assert zaishen.types_with_quest("Zaln the Jaded")[0][0] == "shining_blade"
     assert zaishen.types_with_quest("Enchanted Lodestone")[0][0] == "sandford"
 

@@ -24,8 +24,8 @@ part of the project that runs in Discord; the website and deployment live elsewh
   Vanguard) - one toggle button per quest (🗺️🎯⚔️💀🗡️🛡️), plus ✅ All and 🧹 Sign off all; each
   shows its own roster. Nicholas Sandford is a solo turn-in, so it's an info-only line.
 - Remembers rosters (with timestamps) per server in SQLite; `/history` looks back over past days.
-- **Lookups + reminders** - `/zaishen when` finds the next day a quest is the daily, `/zaishen
-  upcoming` previews the coming days, and `/zaishen watch` DMs you when a daily you care about is up
+- **Lookups + reminders** - `/daily when` finds the next day a quest is the daily, `/daily
+  upcoming` previews the coming days, and `/daily watch` DMs you when a daily you care about is up
   (covers all activities, not just the Zaishen quests).
 - Optional self-declared GW1 character names via `/ign` (a GW1 account has several; pick a favorite,
   with an optional profession, to show next to your handle on the roster).
@@ -36,10 +36,10 @@ part of the project that runs in Discord; the website and deployment live elsewh
 
 | Command | Who | What |
 |---|---|---|
-| `/zaishen today` | anyone | Show today's dailies (ephemeral) |
-| `/zaishen when <quest>` | anyone | The next day a given quest/area/target is the daily |
-| `/zaishen upcoming [days]` | anyone | Preview the next few days (1-7, default 3) |
-| `/zaishen watch\|unwatch\|watching` | anyone | Opt in to a DM when a daily is up |
+| `/daily today` | anyone | Show today's dailies (ephemeral) |
+| `/daily when <quest>` | anyone | The next day a given quest/area/target is the daily |
+| `/daily upcoming [days]` | anyone | Preview the next few days (1-7, default 3) |
+| `/daily watch\|unwatch\|watching` | anyone | Opt in to a DM when a daily is up |
 | `/history show [days]` | anyone | Recent days' sign-ups in this server |
 | `/ign add\|remove\|favorite\|unfavorite\|profession\|who\|clear` | anyone | Register your GW1 character names (optional profession); pick a favorite to show on the roster |
 | `/setup #channel [role]` | admin | Choose the post channel + optional daily ping role |

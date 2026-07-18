@@ -23,10 +23,10 @@ Slash commands:
   /adminrole [role]      - (Manage Server) set/clear a role allowed to use the admin commands
   /config show           - (admin) show this server's settings
   /config dailies        - (admin) choose which daily activities show here
-  /zaishen today         - show today's dailies (ephemeral; works anywhere)
-  /zaishen when <quest>  - the next day a given quest is the daily
-  /zaishen upcoming [days] - preview the next few days
-  /zaishen watch|unwatch|watching - opt-in DM reminders when a quest is the daily
+  /daily today           - show today's dailies (ephemeral; works anywhere)
+  /daily when <quest>    - the next day a given quest/target is the daily
+  /daily upcoming [days] - preview the next few days
+  /daily watch|unwatch|watching - opt-in DM reminders when a daily is up
   /history show [days]   - recent days' sign-ups in this server (ephemeral)
   /history clear|enable|disable - (admin) clear stored history / toggle keeping it
   /ign add|remove|favorite|unfavorite|profession|who|clear - your GW1 character names (the favorite shows on the roster)
@@ -169,7 +169,7 @@ async def refresh_guild(gconf):
 
 
 async def notify_watchers():
-    """Once per Zaishen day, DM each user whose watched quest (set via `/zaishen watch`) is today's
+    """Once per Zaishen day, DM each user whose watched quest (set via `/daily watch`) is today's
     daily. DMs are best-effort - a user with DMs closed is silently skipped.
 
     Marker ordering is a deliberate trade-off: the "already notified" marker is written BEFORE the
@@ -192,15 +192,13 @@ async def notify_watchers():
     for uid, quests in watchers:
         try:
             user = client.get_user(uid) or await client.fetch_user(uid)
-            lines = [
-                f"👋 A quest you're watching is **today's Zaishen daily** (resets <t:{epoch}:R>):"
-            ]
+            lines = [f"👋 A quest you're watching is **today's daily** (resets <t:{epoch}:R>):"]
             for qt, name in quests:
                 lines.append(
                     f"{QT_EMOJI.get(qt, '•')} **{QT_LABEL.get(qt, qt)}:** "
                     f"[{name}]({zaishen.wiki_url(name)})"
                 )
-            lines.append("-# From `/zaishen watch` - stop with `/zaishen unwatch`.")
+            lines.append("-# From `/daily watch` - stop with `/daily unwatch`.")
             await user.send("\n".join(lines), suppress_embeds=True)
         except discord.Forbidden:
             pass  # the user doesn't accept DMs - nothing we can do
@@ -253,14 +251,14 @@ async def _deny_if_not_admin(interaction: discord.Interaction) -> bool:
     return True
 
 
-# ---- /zaishen group: look up + get reminded about the dailies ---------------
-zaishen_grp = app_commands.Group(
-    name="zaishen", description="Guild Wars 1 Zaishen daily quests - show, look up, get reminded"
+# ---- /daily group: look up + get reminded about the dailies ---------------
+daily_grp = app_commands.Group(
+    name="daily", description="Guild Wars 1 daily activities - show, look up, get reminded"
 )
 
 
 async def _quest_name_autocomplete(interaction: discord.Interaction, current: str):
-    """Suggest any Zaishen quest/area name (for /zaishen when and /zaishen watch)."""
+    """Suggest any daily quest/area/target/item name (for /daily when and /daily watch)."""
     cur = current.lower()
     return [
         app_commands.Choice(name=n, value=n) for n in zaishen.all_quest_names() if cur in n.lower()
@@ -268,7 +266,7 @@ async def _quest_name_autocomplete(interaction: discord.Interaction, current: st
 
 
 async def _own_watch_autocomplete(interaction: discord.Interaction, current: str):
-    """Suggest the distinct quest names the invoker is currently watching (for /zaishen unwatch)."""
+    """Suggest the distinct quest names the invoker is currently watching (for /daily unwatch)."""
     cur = current.lower()
     seen = []
     for _qt, name in storage.watches_for(interaction.user.id):
@@ -277,8 +275,8 @@ async def _own_watch_autocomplete(interaction: discord.Interaction, current: str
     return [app_commands.Choice(name=n, value=n) for n in seen[:25]]
 
 
-@zaishen_grp.command(name="today", description="Show today's Guild Wars Zaishen daily quests")
-async def zaishen_today(interaction: discord.Interaction):
+@daily_grp.command(name="today", description="Show today's Guild Wars daily activities")
+async def daily_today(interaction: discord.Interaction):
     await interaction.response.send_message(
         render.content(interaction.guild_id),
         ephemeral=True,
@@ -287,14 +285,14 @@ async def zaishen_today(interaction: discord.Interaction):
     )
 
 
-@zaishen_grp.command(name="when", description="When is a given Zaishen quest next the daily?")
-@app_commands.describe(quest="The mission / bounty / arena / vanquish area to look up")
+@daily_grp.command(name="when", description="When is a given daily quest or target next up?")
+@app_commands.describe(quest="The quest / area / bounty target / item to look up")
 @app_commands.autocomplete(quest=_quest_name_autocomplete)
-async def zaishen_when(interaction: discord.Interaction, quest: str):
+async def daily_when(interaction: discord.Interaction, quest: str):
     matches = zaishen.types_with_quest(quest.strip())
     if not matches:
         await interaction.response.send_message(
-            f"I don't know a Zaishen quest called **{esc(quest.strip())}** - pick one from the "
+            f"I don't know a daily called **{esc(quest.strip())}** - pick one from the "
             "suggestions as you type.",
             ephemeral=True,
             allowed_mentions=NONE_MENTIONS,
@@ -315,11 +313,9 @@ async def zaishen_when(interaction: discord.Interaction, quest: str):
     )
 
 
-@zaishen_grp.command(name="upcoming", description="Preview the next few days of Zaishen dailies")
+@daily_grp.command(name="upcoming", description="Preview the next few days of dailies")
 @app_commands.describe(days="How many days ahead to show (1-7, default 3)")
-async def zaishen_upcoming(
-    interaction: discord.Interaction, days: app_commands.Range[int, 1, 7] = 3
-):
+async def daily_upcoming(interaction: discord.Interaction, days: app_commands.Range[int, 1, 7] = 3):
     today = zaishen.zaishen_day()
     blocks = []
     for d in range(1, days + 1):
@@ -333,14 +329,14 @@ async def zaishen_upcoming(
     )
 
 
-@zaishen_grp.command(name="watch", description="DM me when a quest is the daily")
+@daily_grp.command(name="watch", description="DM me when a quest is the daily")
 @app_commands.describe(quest="The quest/area to be reminded about (covers every cycle it's in)")
 @app_commands.autocomplete(quest=_quest_name_autocomplete)
-async def zaishen_watch(interaction: discord.Interaction, quest: str):
+async def daily_watch(interaction: discord.Interaction, quest: str):
     matches = zaishen.types_with_quest(quest.strip())
     if not matches:
         await interaction.response.send_message(
-            f"I don't know a Zaishen quest called **{esc(quest.strip())}** - pick one from the "
+            f"I don't know a daily called **{esc(quest.strip())}** - pick one from the "
             "suggestions as you type.",
             ephemeral=True,
             allowed_mentions=NONE_MENTIONS,
@@ -362,7 +358,7 @@ async def zaishen_watch(interaction: discord.Interaction, quest: str):
     if full:
         msg = (
             f"You're watching the maximum of {storage.MAX_WATCHES} quests - "
-            "remove some with `/zaishen unwatch` first."
+            "remove some with `/daily unwatch` first."
         )
     elif added:
         types = ", ".join(label for _qt, _e, label, _n in matches)
@@ -375,10 +371,10 @@ async def zaishen_watch(interaction: discord.Interaction, quest: str):
     await interaction.response.send_message(msg, ephemeral=True, allowed_mentions=NONE_MENTIONS)
 
 
-@zaishen_grp.command(name="unwatch", description="Stop being reminded about a quest")
+@daily_grp.command(name="unwatch", description="Stop being reminded about a quest")
 @app_commands.describe(quest="A quest you're currently watching")
 @app_commands.autocomplete(quest=_own_watch_autocomplete)
-async def zaishen_unwatch(interaction: discord.Interaction, quest: str):
+async def daily_unwatch(interaction: discord.Interaction, quest: str):
     name = quest.strip()
     removed = 0
     async with storage.lock:
@@ -394,12 +390,12 @@ async def zaishen_unwatch(interaction: discord.Interaction, quest: str):
     )
 
 
-@zaishen_grp.command(name="watching", description="List the quests you're watching")
-async def zaishen_watching(interaction: discord.Interaction):
+@daily_grp.command(name="watching", description="List the quests you're watching")
+async def daily_watching(interaction: discord.Interaction):
     watches = storage.watches_for(interaction.user.id)
     if not watches:
         await interaction.response.send_message(
-            "You're not watching any quests yet - add one with `/zaishen watch`.",
+            "You're not watching any quests yet - add one with `/daily watch`.",
             ephemeral=True,
         )
         return
@@ -412,7 +408,7 @@ async def zaishen_watching(interaction: discord.Interaction):
     )
 
 
-tree.add_command(zaishen_grp)
+tree.add_command(daily_grp)
 
 
 @tree.command(name="setup", description="Choose the channel for the daily Zaishen message (admin)")
@@ -451,7 +447,7 @@ async def setup_cmd(
             interaction.guild_id, channel.id, ping_role.id if ping_role else None
         )
     await interaction.response.send_message(
-        f"✅ Set up - I'll post the daily Zaishen quests in {channel.mention}"
+        f"✅ Set up - I'll post the daily activities in {channel.mention}"
         + (f" and ping {ping_role.mention} at each daily reset." if ping_role else ".")
         + " It'll appear in a moment.",
         ephemeral=True,
@@ -759,9 +755,9 @@ async def on_guild_join(guild: discord.Guild):
         try:
             await target.send(
                 "👋 Thanks for adding **GW Zaishen**!\n"
-                "An admin: run `/setup #channel` to choose where I post the daily Zaishen quests "
-                "(optionally with a role to ping at each reset). Anyone can use `/zaishen today`, "
-                "`/zaishen when`, and `/zaishen watch` for DM reminders.",
+                "An admin: run `/setup #channel` to choose where I post the daily activities "
+                "(optionally with a role to ping at each reset). Anyone can use `/daily today`, "
+                "`/daily when`, and `/daily watch` for DM reminders.",
                 allowed_mentions=NONE_MENTIONS,
             )
         except Exception:

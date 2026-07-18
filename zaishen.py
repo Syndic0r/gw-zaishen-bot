@@ -505,7 +505,7 @@ def quest_for(qtype, day=None):
 def current_quests(now=None):
     """[(key, emoji, label, name), ...] for EVERY activity, each resolved in its own current period
     (so Sandford reflects the 07:00 flip even between 07:00 and 16:00 UTC). Used for the live message
-    and `/zaishen today`; callers filter to a guild's enabled activities."""
+    and `/daily today`; callers filter to a guild's enabled activities."""
     return [
         (a.key, a.emoji, a.label, CYCLES[a.key][index_for(a.key, activity_day(a.key, now))])
         for a in ACTIVITIES

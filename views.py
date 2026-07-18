@@ -30,7 +30,7 @@ class PagedList(discord.ui.View):
 
     # Discord rejects any message content over 2000 characters, so paginate by BOTH a line cap and a
     # character budget (leaving room for the title/counter line the content() method prepends). This
-    # keeps long lists - a busy /history, /ign who, or /zaishen watching - from ever overflowing.
+    # keeps long lists - a busy /history, /ign who, or /daily watching - from ever overflowing.
     MAX_CHARS = 1800
 
     def __init__(self, author_id: int, lines, title="List", per: int = 15):
