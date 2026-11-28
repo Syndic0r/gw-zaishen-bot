@@ -30,9 +30,16 @@ PROFESSION_CHOICES = [app_commands.Choice(name=p, value=p) for p in zaishen.PROF
 
 
 def _clean_ign(name):
-    """Normalize a user-supplied IGN: collapse whitespace, drop control/zero-width characters."""
+    """Normalize a user-supplied IGN: collapse whitespace, drop control/zero-width characters and
+    Discord mention syntax ("<@", "<#"), so a name can never mention a user, role or channel in
+    the bot's posts (GW1 names cannot contain "<" anyway)."""
     name = " ".join(name.split())
-    return "".join(c for c in name if c.isprintable())
+    name = "".join(c for c in name if c.isprintable())
+    prev = None
+    while prev != name:  # "<<@@x" would leave "<@x" after one pass
+        prev = name
+        name = name.replace("<@", "").replace("<#", "")
+    return name.strip()
 
 
 async def _own_name_autocomplete(interaction: discord.Interaction, current: str):

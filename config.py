@@ -51,4 +51,13 @@ STATE_FILE = os.environ.get("BOT_STATE_FILE", "").strip() or os.path.join(
 
 # allowed-mention policies, shared by the renderer / views / keep-at-bottom loop
 NONE_MENTIONS = discord.AllowedMentions.none()
-ROLE_MENTIONS = discord.AllowedMentions(roles=True, users=False, everyone=False)
+
+
+def ping_mentions(role_id):
+    """Allowed mentions for the daily ping: exactly the configured ping role, nothing else.
+
+    roles=True would let any role mention in the message body ping, and the body contains
+    player-supplied names (security audit 2026-11-27)."""
+    return discord.AllowedMentions(
+        roles=[discord.Object(id=int(role_id))], users=False, everyone=False
+    )

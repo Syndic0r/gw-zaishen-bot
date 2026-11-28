@@ -51,7 +51,7 @@ import config
 import render
 import storage
 import zaishen
-from config import NONE_MENTIONS, ROLE_MENTIONS
+from config import NONE_MENTIONS, ping_mentions
 from views import PagedList, ZaishenView
 
 intents = (
@@ -153,7 +153,7 @@ async def refresh_guild(gconf):
             # first-ever post, and at most once per day (the persisted marker, set only after the send
             # below succeeds, guarantees the once-per-day even if an earlier tick's send failed).
             do_ping = bool(ping_role_id and not first_ever and not ping_already_done)
-            mentions = ROLE_MENTIONS if do_ping else NONE_MENTIONS
+            mentions = ping_mentions(ping_role_id) if do_ping else NONE_MENTIONS
             body = (f"<@&{ping_role_id}>\n" if do_ping else "") + content
             newmsg = await ch.send(body, view=view, allowed_mentions=mentions, suppress_embeds=True)
             async with storage.lock:
