@@ -65,12 +65,19 @@ Channel, Send Messages, Embed Links, Read Message History, Manage Messages.
 
 ### Tests
 
-The rotation is validated against the published [Guild Wars Wiki](https://wiki.guildwars.com/wiki/Zaishen_Challenge_Quests)
-schedule:
+The rotation is validated against every dated day of the [Guild Wars Wiki](https://wiki.guildwars.com/wiki/Daily_activities)
+cycle tables, snapshotted in [`tests/wiki_rotation.json`](tests/wiki_rotation.json):
 
 ```bash
 ./venv/bin/pip install -r requirements-dev.txt
 ./venv/bin/python -m pytest -q
+```
+
+To compare against the live wiki, or refresh the snapshot after a rotation change:
+
+```bash
+python3 tests/wiki_rotation.py --check
+python3 tests/wiki_rotation.py
 ```
 
 ## Modules

@@ -17,9 +17,10 @@ them runs from one 16:00 UTC to the next, so a timestamp before 16:00 UTC still 
 so his day boundary differs. Each activity therefore carries its own reset hour (see ACTIVITIES), and
 the day it falls in is computed with that hour.
 
-EPOCH + ANCHOR were taken from the official Guild Wars Wiki schedule and validated against dated days
-- the four Zaishen cycles against 2026-06-23 … 2026-06-30, and every cycle (incl. the three above)
-against 2026-07-15 … 2026-07-20 - see tests/test_zaishen.py.
+EPOCH, ANCHOR and the cycle lists come from the official Guild Wars Wiki. tests/test_zaishen.py
+checks them against every dated day in the wiki's current-cycle tables and its Daily activities
+table, snapshotted in tests/wiki_rotation.json; `python tests/wiki_rotation.py --check` compares
+against the live wiki.
 
 Sources: the per-activity wiki pages and their /cycles subpages.
 """
@@ -146,6 +147,15 @@ CYCLES = {
         "Hell's Precipice",
         "Ruins of Surmia",
         "Curse of the Nornbear",
+        "Sunjiang District",
+        "Elona Reach",
+        "Gate of Pain",
+        "Blood Washes Blood",
+        "Bloodstone Fen",
+        "Jennur's Horde",
+        "Gyala Hatchery",
+        "Abaddon's Gate",
+        "The Frost Gate",
     ],
     "bounty": [
         "Droajam, Mage of the Sands",
@@ -198,6 +208,22 @@ CYCLES = {
         "Justiciar Thommis",
         "Harn and Maxine Coldstone",
         "Pywatt the Swift",
+        "Fendi Nin",
+        "Mungri Magicbox",
+        "Priest of Menzies",
+        "Ilsundur, Lord of Fire",
+        "Kepkhet Marrowfeast",
+        "Commander Wahli",
+        "Kanaxai",
+        "Khabuus",
+        "Molotov Rocktail",
+        "The Stygian Lords",
+        "Dragon Lich",
+        "Havok Soulwail",
+        "Ghial the Bone Dancer",
+        "Murakai, Lady of the Night",
+        "Rand Stormweaver",
+        "Verata",
     ],
     "combat": [
         "Jade Quarry",

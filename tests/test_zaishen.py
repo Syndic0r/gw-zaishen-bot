@@ -1,8 +1,40 @@
-"""Validate the rotation math against the wiki's published schedule (2026-06-23 … 2026-06-30)."""
+"""Validate the rotation against the wiki's published schedule.
 
+test_every_wiki_date_matches checks every dated day in the wiki's current-cycle tables (one to six
+years per cycle) plus the dated Daily activities table, from the snapshot in wiki_rotation.json.
+Refresh that snapshot with `python tests/wiki_rotation.py`; see that script for details. The
+hand-copied weeks below predate the snapshot and stay as a readable spot check."""
+
+import importlib.util
+import json
+import os
 from datetime import date, datetime, timezone
 
 import zaishen
+
+_HERE = os.path.dirname(os.path.abspath(__file__))
+
+
+def _wiki_rotation():
+    spec = importlib.util.spec_from_file_location(
+        "wiki_rotation", os.path.join(_HERE, "wiki_rotation.py")
+    )
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_every_wiki_date_matches():
+    # Whole cycles, not a sample week: a list that stops short only shows once the rotation
+    # reaches the missing entries, which a few dated days near EPOCH never do.
+    wr = _wiki_rotation()
+    with open(wr.FIXTURE, encoding="utf-8") as f:
+        snapshot = json.load(f)
+    assert set(snapshot["cycles"]) == {"mission", "bounty", "combat", "vanquish", "sandford"}
+    assert len(snapshot["daily"]) >= 7
+    problems = wr.mismatches(snapshot)
+    assert not problems, "\n".join(problems[:20])
+
 
 # Verbatim from https://wiki.guildwars.com/wiki/Zaishen_Challenge_Quests
 # date -> (mission, bounty, combat, vanquish)
@@ -85,8 +117,8 @@ def test_extra_dailies_match_wiki():
 
 
 def test_cycle_lengths():
-    assert len(zaishen.CYCLES["mission"]) == 60
-    assert len(zaishen.CYCLES["bounty"]) == 50
+    assert len(zaishen.CYCLES["mission"]) == 69
+    assert len(zaishen.CYCLES["bounty"]) == 66
     assert len(zaishen.CYCLES["combat"]) == 28
     assert len(zaishen.CYCLES["vanquish"]) == 136
     assert len(zaishen.CYCLES["shining_blade"]) == 21
@@ -138,12 +170,12 @@ def test_next_reset():
 
 
 def test_wraparound():
-    # one full mission cycle (60 days) later == same quest
+    # one full mission cycle (69 days) later == same quest
     base = date(2026, 6, 23)
     from datetime import timedelta
 
     assert zaishen.quest_for("mission", base) == zaishen.quest_for(
-        "mission", base + timedelta(days=60)
+        "mission", base + timedelta(days=69)
     )
     assert zaishen.quest_for("combat", base) == zaishen.quest_for(
         "combat", base + timedelta(days=28)
