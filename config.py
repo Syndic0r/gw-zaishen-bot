@@ -18,6 +18,9 @@ to (a) migrate the original single-server deployment into the DB and (b) speed u
   GUILD_REFRESH_TIMEOUT        (optional)  per-guild refresh timeout in the daily loop (default 30)
   BOT_DB_FILE                  (optional)  SQLite database path (default beside this file)
   BOT_STATE_FILE               (optional)  legacy JSON state, read once to migrate into the DB
+  ROTATION_FILE                (optional)  owner-approved rotation lists (rotation_sync.py writes
+                                           it); unset or missing = the built-in lists in zaishen.py
+  ROTATION_POLL                (optional)  seconds between checks of ROTATION_FILE (default 10)
 """
 
 import os
@@ -48,6 +51,10 @@ DB_FILE = os.environ.get("BOT_DB_FILE", "").strip() or os.path.join(
 STATE_FILE = os.environ.get("BOT_STATE_FILE", "").strip() or os.path.join(
     os.path.dirname(os.path.abspath(__file__)), "state.json"
 )
+
+# Owner-approved rotation lists, followed while the bot runs (rotation_live.py). Read-only for the bot.
+ROTATION_FILE = os.environ.get("ROTATION_FILE", "").strip()
+ROTATION_POLL = max(2, _int_env("ROTATION_POLL", 10))
 
 # allowed-mention policies, shared by the renderer / views / keep-at-bottom loop
 NONE_MENTIONS = discord.AllowedMentions.none()

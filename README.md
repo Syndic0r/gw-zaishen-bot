@@ -86,6 +86,8 @@ python3 tests/wiki_rotation.py
 |---|---|
 | [`bot.py`](bot.py) | entrypoint - Discord client, the per-server keep-at-bottom loop, the slash commands |
 | [`zaishen.py`](zaishen.py) | rotation domain - which quests are active (pure, no deps) |
+| [`rotation_live.py`](rotation_live.py) | follows an approved rotation file (`ROTATION_FILE`) while the bot runs |
+| [`rotation_sync.py`](rotation_sync.py) | compares the lists with the wiki and lets an owner approve changes (runs outside the bot) |
 | [`storage.py`](storage.py) | persistence (SQLite) - per-guild config, message, signups, history, IGNs |
 | [`render.py`](render.py) | the daily message text |
 | [`views.py`](views.py) | the per-mission buttons + the paged-list helper |

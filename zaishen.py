@@ -25,6 +25,7 @@ against the live wiki.
 Sources: the per-activity wiki pages and their /cycles subpages.
 """
 
+import json
 from collections import namedtuple
 from datetime import date, datetime, timedelta, timezone
 from functools import cache
@@ -487,6 +488,77 @@ CYCLES = {
         "Dull Carapace",
     ],
 }
+
+
+# ---- approved rotation lists (rotation.json) -------------------------------
+# The lists above are the built-in defaults. The owner can approve newer lists from the wiki (see
+# rotation_sync.py); those arrive as a JSON file that replaces individual cycles at runtime:
+#
+#   {"version": 1, "epoch": "2026-06-23", "cycles": {"mission": {"names": [...], "anchor": 2}}}
+#
+# "anchor" is the 0-based index active on EPOCH, exactly like ANCHOR. Cycles the file does not name
+# keep their built-in list. A file that fails validation changes nothing.
+BUILTIN_CYCLES = {key: tuple(names) for key, names in CYCLES.items()}
+BUILTIN_ANCHOR = dict(ANCHOR)
+ROTATION_VERSION = 1
+# Characters that never occur in a quest name but do in wiki markup, so a name carrying one is a
+# parse that went wrong rather than a real entry.
+BAD_NAME_CHARS = set("[]{}|<>=\n\r\t")
+MAX_NAME_LEN = 100
+MAX_CYCLE_LEN = 1000
+
+
+def validate_rotation(data):
+    """Check an approved-lists document and return {key: (names, anchor)}. Raises ValueError with
+    the first problem found; the same check runs before the sync writes a file and when the bot
+    loads one."""
+    if not isinstance(data, dict) or data.get("version") != ROTATION_VERSION:
+        raise ValueError(f"not a version {ROTATION_VERSION} rotation document")
+    if data.get("epoch") != EPOCH.isoformat():
+        raise ValueError(f"epoch must be {EPOCH.isoformat()}, got {data.get('epoch')!r}")
+    cycles = data.get("cycles")
+    if not isinstance(cycles, dict) or not cycles:
+        raise ValueError("no cycles")
+    out = {}
+    for key, cyc in cycles.items():
+        if key not in BUILTIN_CYCLES:
+            raise ValueError(f"unknown activity {key!r}")
+        names = cyc.get("names") if isinstance(cyc, dict) else None
+        anchor = cyc.get("anchor") if isinstance(cyc, dict) else None
+        if not isinstance(names, list) or not 1 <= len(names) <= MAX_CYCLE_LEN:
+            raise ValueError(f"{key}: names must be a list of 1 to {MAX_CYCLE_LEN} entries")
+        for name in names:
+            if (
+                not isinstance(name, str)
+                or not 1 <= len(name) <= MAX_NAME_LEN
+                or name != name.strip()
+                or BAD_NAME_CHARS & set(name)
+            ):
+                raise ValueError(f"{key}: bad entry {name!r}")
+        if type(anchor) is not int or not 0 <= anchor < len(names):
+            raise ValueError(f"{key}: anchor must be an index into its {len(names)} names")
+        out[key] = (list(names), anchor)
+    return out
+
+
+def apply_rotation(override=None):
+    """Make the built-in lists, replaced by `override` ({key: (names, anchor)}, from
+    validate_rotation) where given, the active rotation. apply_rotation() restores the built-ins."""
+    CYCLES.clear()
+    CYCLES.update({key: list(names) for key, names in BUILTIN_CYCLES.items()})
+    ANCHOR.clear()
+    ANCHOR.update(BUILTIN_ANCHOR)
+    for key, (names, anchor) in (override or {}).items():
+        CYCLES[key] = list(names)
+        ANCHOR[key] = anchor
+    all_quest_names.cache_clear()
+
+
+def load_rotation_file(path):
+    """Read and validate an approved-lists file: {key: (names, anchor)}. Raises OSError or
+    ValueError; the caller decides what a missing or broken file means."""
+    with open(path, encoding="utf-8") as f:
+        return validate_rotation(json.load(f))
 
 
 def zaishen_day(now=None, reset_hour=RESET_HOUR_UTC):

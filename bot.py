@@ -38,6 +38,7 @@ This module wires Discord together; the pieces live in:
   render.py    - the message text
   views.py     - the buttons + the paged-list helper
   commands.py  - the /ign command group
+  rotation_live.py - follows the owner-approved rotation file (ROTATION_FILE)
 """
 
 import asyncio
@@ -49,6 +50,7 @@ from discord import app_commands
 import commands
 import config
 import render
+import rotation_live
 import storage
 import zaishen
 from config import NONE_MENTIONS, ping_mentions
@@ -69,6 +71,10 @@ esc = discord.utils.escape_markdown
 QT_EMOJI = {a.key: a.emoji for a in zaishen.ACTIVITIES}
 QT_LABEL = {a.key: a.label for a in zaishen.ACTIVITIES}
 _loop_started = False
+# Set when the active rotation changed, so the daily loop refreshes every message right away instead
+# of at its next tick.
+_wake = asyncio.Event()
+_rotation = rotation_live.RotationFile(config.ROTATION_FILE) if config.ROTATION_FILE else None
 
 
 def _reset_epoch(day):
@@ -226,7 +232,31 @@ async def daily_loop():
             await notify_watchers()
         except Exception as e:
             print(f"notify_watchers error: {e!r}", flush=True)
-        await asyncio.sleep(max(15, config.CHECK_INTERVAL))
+        try:
+            await asyncio.wait_for(_wake.wait(), timeout=max(15, config.CHECK_INTERVAL))
+        except asyncio.TimeoutError:
+            pass
+        _wake.clear()
+
+
+def _poll_rotation():
+    """One look at the approved rotation file; wakes the daily loop when the lists changed."""
+    changed, message = _rotation.poll()
+    if message:
+        print(message, flush=True)
+    if changed:
+        _wake.set()
+
+
+async def rotation_watch():
+    """Follow ROTATION_FILE: an approval on the owner's page reaches the posted messages within
+    ROTATION_POLL seconds plus one refresh round."""
+    while not client.is_closed():
+        await asyncio.sleep(config.ROTATION_POLL)
+        try:
+            _poll_rotation()
+        except Exception as e:
+            print(f"rotation watch error: {e!r}", flush=True)
 
 
 # ---- permission helpers ----------------------------------------------------
@@ -800,6 +830,9 @@ async def on_ready():
 
     if not _loop_started:
         _loop_started = True
+        if _rotation:
+            _poll_rotation()  # load approved lists before the first post
+            client.loop.create_task(rotation_watch())
         client.loop.create_task(daily_loop())
         print(
             f"Daily loop started (every {max(15, config.CHECK_INTERVAL)}s across configured servers)",
